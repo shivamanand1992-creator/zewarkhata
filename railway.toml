@@ -1,0 +1,7 @@
+[build]
+installCommand = "pnpm install --no-frozen-lockfile"
+buildCommand = "pnpm --filter @zewarkhata/frontend run build && pnpm --filter @zewarkhata/api-server run build"
+
+[deploy]
+startCommand = "NODE_ENV=production node --enable-source-maps ./artifacts/api-server/dist/index.mjs"
+restartPolicyType = "ON_FAILURE"
