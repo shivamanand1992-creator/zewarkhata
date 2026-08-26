@@ -120,6 +120,14 @@ export default function Profile() {
 
   const logoUrl = watch("logoUrl");
 
+  // Tracks whether the profile-loaded reset() below has run yet. Used to key
+  // the state <Select> so it fully remounts once (rather than receiving an
+  // externally-changed `value` prop on an already-mounted instance) — Radix
+  // Select doesn't reliably pick up a controlled value set this way and was
+  // silently clearing it back to "" right after reset() set it correctly,
+  // making the state field impossible to keep across a page reload.
+  const [formReady, setFormReady] = useState(false);
+
   useEffect(() => {
     if (profile) {
       reset({
@@ -132,6 +140,7 @@ export default function Profile() {
         email: profile.email ?? "",
         logoUrl: profile.logoUrl ?? "",
       });
+      setFormReady(true);
     }
   }, [profile, reset]);
 
@@ -310,6 +319,7 @@ export default function Profile() {
                     control={control}
                     render={({ field }) => (
                       <Select
+                        key={formReady ? "ready" : "loading"}
                         value={field.value}
                         onValueChange={field.onChange}
                       >
