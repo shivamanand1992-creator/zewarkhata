@@ -15,10 +15,10 @@ import { PlusCircle, Trash2, ArrowLeft, Calculator, RotateCcw } from "lucide-rea
 import { useEffect, useRef, useState } from "react";
 
 const GSTIN_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
-const DRAFT_KEY = "ssj_invoice_draft";
+const DRAFT_KEY = "zk_invoice_draft";
 
 function getSavedMakingPct(): number {
-  try { return Number(localStorage.getItem("ssj_making_pct") || 0); } catch { return 0; }
+  try { return Number(localStorage.getItem("zk_making_pct") || 0); } catch { return 0; }
 }
 
 const itemSchema = z.object({
@@ -181,7 +181,7 @@ export default function InvoiceNew() {
 
       // Persist making % as default for next invoice
       if (makingChargePercent > 0) {
-        localStorage.setItem("ssj_making_pct", String(makingChargePercent));
+        localStorage.setItem("zk_making_pct", String(makingChargePercent));
       }
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -335,7 +335,7 @@ export default function InvoiceNew() {
             </div>
             <div className="space-y-1.5">
               <Label>Customer Address</Label>
-              <Input placeholder="123 Main St, Delhi" {...register("customerAddress")} />
+              <Input placeholder="123 Main St, City" {...register("customerAddress")} />
             </div>
             <div className="space-y-1.5">
               <Label>Customer GSTIN</Label>

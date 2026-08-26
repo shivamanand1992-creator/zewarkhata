@@ -338,7 +338,7 @@ export default function Profile() {
                 </Label>
                 <Input
                   id="shopAddress"
-                  placeholder="123 Jewellers Market, Karol Bagh, Delhi"
+                  placeholder="123 Jewellers Market, City"
                   {...register("shopAddress")}
                 />
                 {errors.shopAddress && (
@@ -353,7 +353,7 @@ export default function Profile() {
                   </Label>
                   <Input
                     id="gstNumber"
-                    placeholder="07AABCS1429B1ZP"
+                    placeholder="22AAAAA0000A1Z5"
                     className="font-mono uppercase"
                     {...register("gstNumber")}
                   />
@@ -367,7 +367,7 @@ export default function Profile() {
                   </Label>
                   <Input
                     id="upiId"
-                    placeholder="ssjewellers@upi"
+                    placeholder="yourshop@upi"
                     {...register("upiId")}
                   />
                   {errors.upiId && (
@@ -392,7 +392,7 @@ export default function Profile() {
                   <Input
                     id="email"
                     type="email"
-                    placeholder="info@ssjewellers.com"
+                    placeholder="info@yourshop.com"
                     {...register("email")}
                   />
                 </div>
