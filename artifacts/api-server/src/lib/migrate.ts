@@ -6,14 +6,33 @@ export async function runMigrations(): Promise<void> {
   const maskedUrl = dbUrl.replace(/(:)([^:@]+)(@)/, (_m, c, p, a) => `${c}${p.slice(0, 4)}...${a}`);
   logger.info({ maskedUrl }, "Running migrations");
 
+  // Mirror lib/db/src/index.ts's loopback check — this runs a separate
+  // connection, so without this it disagreed with the query pool on whether
+  // SSL is needed against a local (non-loopback-hostname) Postgres.
+  const dbHost = new URL(dbUrl).hostname;
+  const isLocalDb = dbHost === "localhost" || dbHost === "127.0.0.1" || dbHost === "::1";
+
   const client = new pg.Client({
     connectionString: dbUrl,
-    ssl: { rejectUnauthorized: false },
+    ssl: isLocalDb ? false : { rejectUnauthorized: false },
   });
 
   try {
     await client.connect();
     logger.info("Connected to database, creating tables...");
+
+    // This table backs the app's own login (routes/auth.ts, bcrypt + JWT) —
+    // was missing here entirely, which meant /auth/register would fail with
+    // "relation \"users\" does not exist" against any freshly migrated DB.
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS users (
+        id SERIAL PRIMARY KEY,
+        email TEXT NOT NULL UNIQUE,
+        password_hash TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    logger.info("users table ready");
 
     await client.query(`
       CREATE TABLE IF NOT EXISTS profiles (
@@ -26,9 +45,16 @@ export async function runMigrations(): Promise<void> {
         state TEXT NOT NULL,
         phone TEXT,
         email TEXT,
+        logo_url TEXT,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
+    `);
+    // Idempotent for pre-existing databases created before logo_url existed —
+    // CREATE TABLE IF NOT EXISTS above is a no-op on those, so the column
+    // needs its own guarded ADD.
+    await client.query(`
+      ALTER TABLE profiles ADD COLUMN IF NOT EXISTS logo_url TEXT;
     `);
     logger.info("profiles table ready");
 

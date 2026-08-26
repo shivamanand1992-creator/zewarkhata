@@ -11,10 +11,11 @@ import {
   ListInvoicesResponse,
 } from "@workspace/api-zod";
 import { generateInvoicePdf } from "../lib/pdf";
+import { recomputeItem } from "../lib/gst-calc";
 
 const router: IRouter = Router();
 
-router.get("/invoices", requireAuth(), async (req, res): Promise<void> => {
+router.get("/invoices", requireAuth(), async (req: AuthRequest, res): Promise<void> => {
   const userId = req.userId!;
   const invoices = await db
     .select()
@@ -25,7 +26,7 @@ router.get("/invoices", requireAuth(), async (req, res): Promise<void> => {
   res.json(ListInvoicesResponse.parse(invoices));
 });
 
-router.post("/invoices", requireAuth(), async (req, res): Promise<void> => {
+router.post("/invoices", requireAuth(), async (req: AuthRequest, res): Promise<void> => {
   const userId = req.userId!;
   const parsed = CreateInvoiceBody.safeParse(req.body);
   if (!parsed.success) {
@@ -34,6 +35,13 @@ router.post("/invoices", requireAuth(), async (req, res): Promise<void> => {
   }
 
   const { customerName, customerAddress, customerGstin, invoiceDate, items } = parsed.data;
+
+  // Recompute taxable amounts and GST server-side — never trust these from the
+  // client. See lib/gst-calc.ts for why.
+  const recomputedItems = items.map((item) => ({
+    ...item,
+    ...recomputeItem(item),
+  }));
 
   const existingCount = await db
     .select()
@@ -48,7 +56,7 @@ router.post("/invoices", requireAuth(), async (req, res): Promise<void> => {
   let gstJewelTotal = 0;
   let gstMakingTotal = 0;
 
-  for (const item of items) {
+  for (const item of recomputedItems) {
     subtotalAmount += item.amount; // amount = metal cost + gemstone
     makingChargesTotal += item.makingChargeAmount;
     gstJewelTotal += item.gstJewel;
@@ -67,31 +75,31 @@ router.post("/invoices", requireAuth(), async (req, res): Promise<void> => {
       customerAddress: customerAddress ?? null,
       customerGstin: customerGstin ?? null,
       invoiceDate,
-      subtotalAmount: subtotalAmount.toFixed(2),
-      makingChargesTotal: makingChargesTotal.toFixed(2),
-      gstJewelTotal: gstJewelTotal.toFixed(2),
-      gstMakingTotal: gstMakingTotal.toFixed(2),
-      totalAmount: totalAmount.toFixed(2),
+      subtotalAmount,
+      makingChargesTotal,
+      gstJewelTotal,
+      gstMakingTotal,
+      totalAmount,
     })
     .returning();
 
   const insertedItems = await db
     .insert(invoiceItemsTable)
     .values(
-      items.map((item) => ({
+      recomputedItems.map((item) => ({
         invoiceId: invoice.id,
         itemType: item.itemType ?? null,
         description: item.description,
-        grossWeight: item.grossWeight != null ? item.grossWeight.toFixed(3) : null,
-        netWeight: item.netWeight != null ? item.netWeight.toFixed(3) : null,
-        sellingPricePerGram: item.sellingPricePerGram != null ? item.sellingPricePerGram.toFixed(2) : null,
-        gemstonePrice: item.gemstonePrice != null ? item.gemstonePrice.toFixed(2) : null,
-        amount: item.amount.toFixed(2),
-        makingChargePercent: item.makingChargePercent.toFixed(2),
-        makingChargeAmount: item.makingChargeAmount.toFixed(2),
-        gstJewel: item.gstJewel.toFixed(2),
-        gstMaking: item.gstMaking.toFixed(2),
-        itemTotal: item.itemTotal.toFixed(2),
+        grossWeight: item.grossWeight ?? null,
+        netWeight: item.netWeight ?? null,
+        sellingPricePerGram: item.sellingPricePerGram ?? null,
+        gemstonePrice: item.gemstonePrice ?? null,
+        amount: item.amount,
+        makingChargePercent: item.makingChargePercent,
+        makingChargeAmount: item.makingChargeAmount,
+        gstJewel: item.gstJewel,
+        gstMaking: item.gstMaking,
+        itemTotal: item.itemTotal,
         hsnCode: item.hsnCode ?? null,
       })),
     )
@@ -102,7 +110,7 @@ router.post("/invoices", requireAuth(), async (req, res): Promise<void> => {
   );
 });
 
-router.get("/invoices/:id", requireAuth(), async (req, res): Promise<void> => {
+router.get("/invoices/:id", requireAuth(), async (req: AuthRequest, res): Promise<void> => {
   const userId = req.userId!;
   const params = GetInvoiceParams.safeParse(req.params);
   if (!params.success) {
@@ -128,7 +136,7 @@ router.get("/invoices/:id", requireAuth(), async (req, res): Promise<void> => {
   res.json(GetInvoiceResponse.parse({ ...invoice, items }));
 });
 
-router.delete("/invoices/:id", requireAuth(), async (req, res): Promise<void> => {
+router.delete("/invoices/:id", requireAuth(), async (req: AuthRequest, res): Promise<void> => {
   const userId = req.userId!;
   const params = DeleteInvoiceParams.safeParse(req.params);
   if (!params.success) {
@@ -149,7 +157,7 @@ router.delete("/invoices/:id", requireAuth(), async (req, res): Promise<void> =>
   res.sendStatus(204);
 });
 
-router.get("/invoices/:id/pdf", requireAuth(), async (req, res): Promise<void> => {
+router.get("/invoices/:id/pdf", requireAuth(), async (req: AuthRequest, res): Promise<void> => {
   const userId = req.userId!;
   const params = DownloadInvoicePdfParams.safeParse(req.params);
   if (!params.success) {
@@ -177,14 +185,18 @@ router.get("/invoices/:id/pdf", requireAuth(), async (req, res): Promise<void> =
     .from(profilesTable)
     .where(eq(profilesTable.userId, userId));
 
+  // Shop-neutral placeholder for accounts that haven't completed their
+  // profile yet — must never default to a real shop's details (this used to
+  // hardcode S.S. Jewellers, which is wrong for every other tenant).
   const shopDetails = profile ?? {
-    shopName: "S.S. JEWELLERS",
-    shopAddress: "Delhi",
-    gstNumber: "N/A",
-    upiId: "N/A",
-    state: "Delhi",
+    shopName: "Your Shop (complete your profile)",
+    shopAddress: "",
+    gstNumber: "",
+    upiId: "",
+    state: "",
     phone: null,
     email: null,
+    logoUrl: null,
   };
 
   const pdfBuffer = await generateInvoicePdf({

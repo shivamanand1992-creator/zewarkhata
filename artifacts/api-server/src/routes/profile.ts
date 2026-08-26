@@ -10,7 +10,7 @@ import {
 
 const router: IRouter = Router();
 
-router.get("/profile", requireAuth(), async (req, res): Promise<void> => {
+router.get("/profile", requireAuth(), async (req: AuthRequest, res): Promise<void> => {
   try {
     const userId = req.userId!;
     const [profile] = await db
@@ -30,7 +30,7 @@ router.get("/profile", requireAuth(), async (req, res): Promise<void> => {
   }
 });
 
-router.put("/profile", requireAuth(), async (req, res): Promise<void> => {
+router.put("/profile", requireAuth(), async (req: AuthRequest, res): Promise<void> => {
   try {
     const userId = req.userId!;
     console.log("PUT /profile userId:", userId, "body:", JSON.stringify(req.body));

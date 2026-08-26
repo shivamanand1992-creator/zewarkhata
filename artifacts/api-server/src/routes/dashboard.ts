@@ -10,7 +10,7 @@ import {
 
 const router: IRouter = Router();
 
-router.get("/dashboard/stats", requireAuth(), async (req, res): Promise<void> => {
+router.get("/dashboard/stats", requireAuth(), async (req: AuthRequest, res): Promise<void> => {
   const userId = req.userId!;
 
   const allInvoices = await db
@@ -29,9 +29,11 @@ router.get("/dashboard/stats", requireAuth(), async (req, res): Promise<void> =>
   let thisMonthInvoices = 0;
 
   for (const inv of allInvoices) {
-    const total = parseFloat(inv.totalAmount);
-    const gst = parseFloat(inv.gstJewelTotal) + parseFloat(inv.gstMakingTotal);
-    const making = parseFloat(inv.makingChargesTotal);
+    // These are already numbers — the schema's numeric(..., { mode: "number" })
+    // does the string->number conversion at the Drizzle layer.
+    const total = inv.totalAmount;
+    const gst = inv.gstJewelTotal + inv.gstMakingTotal;
+    const making = inv.makingChargesTotal;
 
     totalSales += total;
     totalGstCollected += gst;
@@ -56,7 +58,7 @@ router.get("/dashboard/stats", requireAuth(), async (req, res): Promise<void> =>
   );
 });
 
-router.get("/dashboard/monthly-gst", requireAuth(), async (req, res): Promise<void> => {
+router.get("/dashboard/monthly-gst", requireAuth(), async (req: AuthRequest, res): Promise<void> => {
   const userId = req.userId!;
 
   const invoices = await db
@@ -75,8 +77,8 @@ router.get("/dashboard/monthly-gst", requireAuth(), async (req, res): Promise<vo
     if (invDate.getFullYear() !== year) continue;
     const m = invDate.getMonth();
     if (!monthlyMap[m]) monthlyMap[m] = { gstJewel: 0, gstMaking: 0, count: 0 };
-    monthlyMap[m].gstJewel += parseFloat(inv.gstJewelTotal);
-    monthlyMap[m].gstMaking += parseFloat(inv.gstMakingTotal);
+    monthlyMap[m].gstJewel += inv.gstJewelTotal;
+    monthlyMap[m].gstMaking += inv.gstMakingTotal;
     monthlyMap[m].count++;
   }
 
@@ -96,7 +98,7 @@ router.get("/dashboard/monthly-gst", requireAuth(), async (req, res): Promise<vo
   res.json(GetMonthlyGstResponse.parse(result));
 });
 
-router.get("/dashboard/recent-invoices", requireAuth(), async (req, res): Promise<void> => {
+router.get("/dashboard/recent-invoices", requireAuth(), async (req: AuthRequest, res): Promise<void> => {
   const userId = req.userId!;
 
   const invoices = await db

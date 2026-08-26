@@ -129,9 +129,15 @@ async function copyFonts() {
   const { createRequire } = await import("node:module");
   const require = createRequire(import.meta.url);
   const pdfkitPath = require.resolve("pdfkit/package.json");
-  const pdfkitDir = pdfkitPath.replace("/package.json", "");
-  const src = pdfkitDir + "/js/data";
-  const dest = new URL("dist/data", import.meta.url).pathname;
+  // path.dirname, not a "/package.json" string replace — require.resolve
+  // returns native-separator paths, and a forward-slash-only replace is a
+  // no-op on Windows (backslash paths), leaving "package.json" stuck in src.
+  const pdfkitDir = path.dirname(pdfkitPath);
+  const src = path.join(pdfkitDir, "js/data");
+  // path.resolve on a plain path (not new URL(...).pathname, which is a POSIX-style
+  // string — on Windows it keeps a leading "/" and leaves spaces %-encoded, which
+  // Node's fs calls then mangle into a doubled "C:\C:\..." path).
+  const dest = path.resolve(artifactDir, "dist/data");
   await mkdir(dest, { recursive: true });
   await cp(src, dest, { recursive: true });
   console.log("Copied PDFKit font data from", src, "to dist/data");
@@ -140,8 +146,8 @@ async function copyFonts() {
 async function copyAssets() {
   const { copyFile, mkdir } = await import("node:fs/promises");
   const { existsSync } = await import("node:fs");
-  const src = new URL("qr-code.jpg", import.meta.url).pathname;
-  const dest = new URL("dist/qr-code.jpg", import.meta.url).pathname;
+  const src = path.resolve(artifactDir, "qr-code.jpg");
+  const dest = path.resolve(artifactDir, "dist/qr-code.jpg");
   if (existsSync(src)) {
     await copyFile(src, dest);
     console.log("Copied QR code to dist/");

@@ -15,7 +15,6 @@ export default function Home() {
             <div className="mx-auto flex items-center justify-center">
               <img src="/logo-brand.png" alt="ZewarKhata" className="h-28 w-auto" />
             </div>
-            <h1 className="text-3xl font-bold text-foreground">ZewarKhata</h1>
             <p className="text-muted-foreground text-lg">
               GST-compliant invoicing for your jewellery business. Create, manage, and download professional invoices in seconds.
             </p>
@@ -51,7 +50,7 @@ export default function Home() {
       </main>
 
       <footer className="border-t px-6 py-4 text-center text-xs text-muted-foreground">
-        ZewarKhata &mdash; Delhi &mdash; GST Invoicing System
+        ZewarKhata &mdash; GST Invoicing System
       </footer>
     </div>
   );

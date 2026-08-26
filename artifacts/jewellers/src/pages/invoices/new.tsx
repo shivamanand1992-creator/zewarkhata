@@ -78,7 +78,7 @@ export default function InvoiceNew() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [hasDraft, setHasDraft] = useState(false);
-  const draftTimer = useRef<ReturnType<typeof setTimeout>>();
+  const draftTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const onSubmitRef = useRef<(data: InvoiceForm) => void>(() => {});
 
   // Fetch past invoices for customer name autocomplete

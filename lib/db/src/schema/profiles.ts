@@ -12,6 +12,12 @@ export const profilesTable = pgTable("profiles", {
   state: text("state").notNull(),
   phone: text("phone"),
   email: text("email"),
+  // Data URI (e.g. "data:image/png;base64,...") of the shop's own logo, shown
+  // on that shop's invoice PDFs. Stored inline rather than in object storage
+  // since logos are small (validated client-side, capped ~300KB) and this
+  // avoids standing up a storage bucket for the pilot. Revisit if per-shop
+  // assets grow beyond a logo.
+  logoUrl: text("logo_url"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });

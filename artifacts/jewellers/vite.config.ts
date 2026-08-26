@@ -49,6 +49,18 @@ export default defineConfig(async ({ command }) => {
           host: "0.0.0.0",
           allowedHosts: true,
           fs: { strict: true },
+          // In production the Express server serves the built frontend and
+          // /api from the same origin, so relative fetches just work (see
+          // app.ts). In dev the frontend and api-server run as two separate
+          // processes/ports, so /api needs to be proxied to the api-server —
+          // without this, "pnpm --filter jewellers dev" alone 404s on every
+          // API call.
+          proxy: {
+            "/api": {
+              target: `http://localhost:${process.env.API_PORT ?? 8080}`,
+              changeOrigin: true,
+            },
+          },
         }
       : undefined,
     preview: port

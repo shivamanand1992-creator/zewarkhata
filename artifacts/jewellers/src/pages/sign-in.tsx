@@ -37,7 +37,7 @@ export default function SignIn() {
     <div className="flex min-h-[100dvh] items-center justify-center bg-background px-4">
       <div className="w-full max-w-sm space-y-6">
         <div className="text-center">
-          <h1 className="text-2xl font-semibold">ZewarKhata</h1>
+          <img src="/logo-brand.png" alt="ZewarKhata" className="h-14 w-auto mx-auto" />
           <p className="text-muted-foreground text-sm mt-1">GST Invoicing for Jewellers</p>
         </div>
         <div className="bg-card border rounded-lg p-6 space-y-4">

@@ -14,5 +14,10 @@
     "prettier": "^3.8.3",
     "typescript": "~5.9.3"
   },
+  "optionalDependencies": {
+    "@rollup/rollup-win32-x64-msvc": "4.60.3",
+    "lightningcss-win32-x64-msvc": "1.32.0",
+    "@tailwindcss/oxide-win32-x64-msvc": "4.3.0"
+  },
   "description": "ZewarKhata - GST Invoicing for Jewellers"
 }

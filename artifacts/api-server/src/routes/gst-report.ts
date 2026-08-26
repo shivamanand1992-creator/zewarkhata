@@ -7,7 +7,10 @@ import ExcelJS from "exceljs";
 const router: IRouter = Router();
 
 // Build rows: two rows per item (jewel @ 3%, making @ 5% if making > 0)
-function buildRows(invoices: any[], itemsByInvoice: Map<number, any[]>) {
+// `placeOfSupply` is the shop's own state — this used to hardcode "Delhi" on
+// every row, which is wrong (and a filing-accuracy problem) for any shop
+// outside Delhi. See the same fix in lib/pdf.ts's jurisdiction text.
+function buildRows(invoices: any[], itemsByInvoice: Map<number, any[]>, placeOfSupply: string) {
   const rows: any[] = [];
   let srNo = 1;
 
@@ -15,11 +18,12 @@ function buildRows(invoices: any[], itemsByInvoice: Map<number, any[]>) {
     const items = itemsByInvoice.get(invoice.id) ?? [];
 
     for (const item of items) {
-      const amount = parseFloat(item.amount);           // jewel taxable value
-      const making = parseFloat(item.makingChargeAmount); // making taxable value
-      const gstJewel = parseFloat(item.gstJewel);      // 3% on amount
-      const gstMaking = parseFloat(item.gstMaking);    // 5% on making
-      const netWt = item.netWeight ? parseFloat(item.netWeight) : null;
+      // Already numbers — numeric(..., { mode: "number" }) in the schema.
+      const amount = item.amount;           // jewel taxable value
+      const making = item.makingChargeAmount; // making taxable value
+      const gstJewel = item.gstJewel;      // 3% on amount
+      const gstMaking = item.gstMaking;    // 5% on making
+      const netWt = item.netWeight ?? null;
       const hsn = item.hsnCode ?? "";
       const customerGstin = invoice.customerGstin ?? "Unregistered";
       const customerName = invoice.customerName;
@@ -42,7 +46,7 @@ function buildRows(invoices: any[], itemsByInvoice: Map<number, any[]>) {
         sgst: sgstJewel,
         cess: 0,
         totalInvoiceValue: parseFloat((amount + cgstJewel + sgstJewel).toFixed(2)),
-        placeOfSupply: "Delhi",
+        placeOfSupply,
         rcm: "No",
         invoiceType: "Regular",
         hsn,
@@ -67,7 +71,7 @@ function buildRows(invoices: any[], itemsByInvoice: Map<number, any[]>) {
           sgst: sgstMaking,
           cess: 0,
           totalInvoiceValue: parseFloat((making + cgstMaking + sgstMaking).toFixed(2)),
-          placeOfSupply: "Delhi",
+          placeOfSupply,
           rcm: "No",
           invoiceType: "Regular",
           hsn,
@@ -98,7 +102,8 @@ router.get("/gst-report/preview", requireAuth(), async (req: AuthRequest, res): 
       itemsByInvoice.set(invoice.id, items);
     }
 
-    const rows = buildRows(invoices, itemsByInvoice);
+    const [shopProfile] = await db.select().from(profilesTable).where(eq(profilesTable.userId, userId));
+    const rows = buildRows(invoices, itemsByInvoice, shopProfile?.state ?? "");
     res.json({ rows, invoiceCount: invoices.length });
   } catch (err: any) {
     console.error("GST preview error:", err?.message);
@@ -123,10 +128,10 @@ router.get("/gst-report", requireAuth(), async (req: AuthRequest, res): Promise<
       itemsByInvoice.set(invoice.id, items);
     }
 
-    const allRows = buildRows(invoices, itemsByInvoice);
-
-    // Fetch shop profile for header
+    // Fetch shop profile for header and place-of-supply
     const [shopProfile] = await db.select().from(profilesTable).where(eq(profilesTable.userId, userId));
+
+    const allRows = buildRows(invoices, itemsByInvoice, shopProfile?.state ?? "");
 
     const workbook = new ExcelJS.Workbook();
     const sheet = workbook.addWorksheet("Output Report");

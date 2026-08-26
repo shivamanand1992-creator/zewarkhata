@@ -1,5 +1,6 @@
+import type { JSX } from "react";
 import { Switch, Route, Redirect, useLocation, Router as WouterRouter } from "wouter";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, QueryCache, MutationCache } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/not-found";
@@ -11,15 +12,30 @@ import InvoiceShow from "@/pages/invoices/show";
 import Profile from "@/pages/profile";
 import SignIn from "@/pages/sign-in";
 import GstReport from "@/pages/gst-report";
-import { isLoggedIn } from "@/lib/auth";
-import { setAuthTokenGetter } from "@workspace/api-client-react";
+import { isLoggedIn, clearAuth } from "@/lib/auth";
+import { setAuthTokenGetter, ApiError } from "@workspace/api-client-react";
 import { getToken } from "@/lib/auth";
 
 // Wire JWT token to every API request
 setAuthTokenGetter(() => getToken());
 
-const queryClient = new QueryClient();
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, "");
+
+// A rejected/expired JWT surfaces as a 401 on whatever query or mutation
+// happened to be in flight when it went stale — there's no single place
+// that owns "am I still logged in?". Catch it globally here instead of
+// leaving pages to fail silently with a token that no longer works.
+function handleAuthError(error: unknown) {
+  if (error instanceof ApiError && error.status === 401 && isLoggedIn()) {
+    clearAuth();
+    window.location.assign(`${basePath}/sign-in`);
+  }
+}
+
+const queryClient = new QueryClient({
+  queryCache: new QueryCache({ onError: handleAuthError }),
+  mutationCache: new MutationCache({ onError: handleAuthError }),
+});
 
 function ProtectedRoute({ component: Component }: { component: () => JSX.Element }) {
   if (!isLoggedIn()) return <Redirect to="/sign-in" />;

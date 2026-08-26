@@ -4,9 +4,9 @@ import jwt from "jsonwebtoken";
 import { eq } from "drizzle-orm";
 import { db, usersTable } from "@workspace/db";
 import rateLimit from "express-rate-limit";
+import { JWT_SECRET } from "../lib/env";
 
 const router: IRouter = Router();
-const JWT_SECRET = process.env.JWT_SECRET ?? "dev-secret-change-in-production";
 
 // Rate limit: 5 attempts per 15 minutes per IP
 const authLimiter = rateLimit({

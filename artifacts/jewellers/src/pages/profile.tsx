@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -22,7 +22,10 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import { Building2, Save } from "lucide-react";
+import { Building2, Save, Image as ImageIcon, X } from "lucide-react";
+
+const MAX_LOGO_BYTES = 300 * 1024; // 300KB raw file size, before base64 encoding
+const ALLOWED_LOGO_TYPES = ["image/png", "image/jpeg"];
 
 const GSTIN_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
 
@@ -77,6 +80,7 @@ const profileSchema = z.object({
   state: z.string().min(1, "State is required"),
   phone: z.string().optional(),
   email: z.string().optional(),
+  logoUrl: z.string().optional(),
 });
 
 type ProfileForm = z.infer<typeof profileSchema>;
@@ -84,6 +88,8 @@ type ProfileForm = z.infer<typeof profileSchema>;
 export default function Profile() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const [logoError, setLogoError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const { data: profile, isLoading } = useQuery({
     queryKey: [getGetProfileUrl()],
@@ -95,6 +101,8 @@ export default function Profile() {
     handleSubmit,
     reset,
     control,
+    setValue,
+    watch,
     formState: { errors, isDirty },
   } = useForm<ProfileForm>({
     resolver: zodResolver(profileSchema),
@@ -106,8 +114,11 @@ export default function Profile() {
       state: "",
       phone: "",
       email: "",
+      logoUrl: "",
     },
   });
+
+  const logoUrl = watch("logoUrl");
 
   useEffect(() => {
     if (profile) {
@@ -119,9 +130,38 @@ export default function Profile() {
         state: profile.state,
         phone: profile.phone ?? "",
         email: profile.email ?? "",
+        logoUrl: profile.logoUrl ?? "",
       });
     }
   }, [profile, reset]);
+
+  const handleLogoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = ""; // allow re-selecting the same file later
+    if (!file) return;
+
+    setLogoError(null);
+    if (!ALLOWED_LOGO_TYPES.includes(file.type)) {
+      setLogoError("Logo must be a PNG or JPEG image");
+      return;
+    }
+    if (file.size > MAX_LOGO_BYTES) {
+      setLogoError("Logo must be under 300KB");
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      setValue("logoUrl", reader.result as string, { shouldDirty: true });
+    };
+    reader.onerror = () => setLogoError("Failed to read image");
+    reader.readAsDataURL(file);
+  };
+
+  const removeLogo = () => {
+    setValue("logoUrl", "", { shouldDirty: true });
+    setLogoError(null);
+  };
 
   const { mutate: upsertProfile, isPending } = useUpsertProfile({
     mutation: {
@@ -136,6 +176,7 @@ export default function Profile() {
           state: data.state,
           phone: data.phone ?? "",
           email: data.email ?? "",
+          logoUrl: data.logoUrl ?? "",
         });
       },
       onError: () => {
@@ -154,6 +195,11 @@ export default function Profile() {
         state: data.state,
         phone: data.phone || undefined,
         email: data.email || undefined,
+        // Always send logoUrl (even ""), unlike the other optional fields —
+        // an omitted key would leave a previously-saved logo in place server
+        // side instead of clearing it (PUT /profile spreads parsed.data
+        // directly into the DB update).
+        logoUrl: data.logoUrl ?? "",
       },
     });
   };
@@ -184,6 +230,63 @@ export default function Profile() {
             </div>
           ) : (
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
+              <div className="space-y-1.5">
+                <Label>Shop Logo (optional)</Label>
+                <p className="text-xs text-muted-foreground">
+                  Shown on your invoice PDFs. PNG or JPEG, under 300KB.
+                </p>
+                <div className="flex items-center gap-3">
+                  {logoUrl ? (
+                    <img
+                      src={logoUrl}
+                      alt="Shop logo preview"
+                      className="h-16 w-16 object-contain rounded border bg-white"
+                    />
+                  ) : (
+                    <div className="h-16 w-16 flex items-center justify-center rounded border border-dashed text-muted-foreground">
+                      <ImageIcon className="h-6 w-6" />
+                    </div>
+                  )}
+                  <div className="flex flex-col gap-1.5">
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg"
+                      onChange={handleLogoChange}
+                      className="hidden"
+                      id="logo-upload"
+                    />
+                    <div className="flex gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => fileInputRef.current?.click()}
+                      >
+                        {logoUrl ? "Change" : "Upload"} Logo
+                      </Button>
+                      {logoUrl && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="text-muted-foreground"
+                          onClick={removeLogo}
+                        >
+                          <X className="h-3.5 w-3.5 mr-1" />
+                          Remove
+                        </Button>
+                      )}
+                    </div>
+                    {logoError && (
+                      <p className="text-xs text-destructive">{logoError}</p>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <Separator />
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1.5">
                   <Label htmlFor="shopName">

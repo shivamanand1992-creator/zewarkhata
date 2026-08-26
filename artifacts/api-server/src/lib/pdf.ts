@@ -1,6 +1,5 @@
 import PDFDocument from "pdfkit";
-import path from "path";
-import fs from "fs";
+import QRCode from "qrcode";
 import type { InvoiceItem } from "@workspace/db";
 
 type InvoiceData = {
@@ -9,11 +8,11 @@ type InvoiceData = {
   customerAddress?: string | null;
   customerGstin?: string | null;
   invoiceDate: string;
-  subtotalAmount: string;
-  makingChargesTotal: string;
-  gstJewelTotal: string;
-  gstMakingTotal: string;
-  totalAmount: string;
+  subtotalAmount: number;
+  makingChargesTotal: number;
+  gstJewelTotal: number;
+  gstMakingTotal: number;
+  totalAmount: number;
   items: InvoiceItem[];
   shop: {
     shopName: string;
@@ -23,6 +22,7 @@ type InvoiceData = {
     state: string;
     phone?: string | null;
     email?: string | null;
+    logoUrl?: string | null;
   };
 };
 
@@ -73,7 +73,31 @@ function box(doc: PDFKit.PDFDocument, x: number, y: number, w: number, h: number
   doc.rect(x, y, w, h).strokeColor(color).lineWidth(lw).stroke();
 }
 
-export function generateInvoicePdf(data: InvoiceData): Promise<Buffer> {
+// Builds a standard UPI deep link so the QR always pays the *current* shop's
+// own UPI ID — never a shared/static QR image. See profiles.upiId.
+function buildUpiUri(shop: InvoiceData["shop"], invoiceNumber: string, amount: number): string {
+  const params = new URLSearchParams({
+    pa: shop.upiId,
+    pn: shop.shopName,
+    am: amount.toFixed(2),
+    cu: "INR",
+    tn: `Invoice ${invoiceNumber}`,
+  });
+  return `upi://pay?${params.toString()}`;
+}
+
+export async function generateInvoicePdf(data: InvoiceData): Promise<Buffer> {
+  // Generate the QR up front — pdfkit draws synchronously once the doc starts
+  // streaming, so the buffer needs to be ready before we get there.
+  const grandTotalForQr = data.totalAmount;
+  const qrDataUri = data.shop.upiId
+    ? await QRCode.toDataURL(buildUpiUri(data.shop, data.invoiceNumber, grandTotalForQr), {
+        errorCorrectionLevel: "M",
+        margin: 1,
+        width: 360,
+      })
+    : null;
+
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ margin: 0, size: "A4", autoFirstPage: true });
     const buffers: Buffer[] = [];
@@ -90,7 +114,9 @@ export function generateInvoicePdf(data: InvoiceData): Promise<Buffer> {
     // HEADER — Logo + Shop Name + Address
     // ═══════════════════════════════════════════════════════
     // ── HEADER: Logo left, Shop details right ──────────────────
-    const logoPath = path.join(__dirname, "../logo.png");
+    // Each shop's own uploaded logo (data.shop.logoUrl) — never a shared
+    // static file. If the shop hasn't uploaded one yet, we simply omit the
+    // image rather than falling back to some other shop's branding.
     y += 14;
     const headerStartY = y;
     const logoW = 100;
@@ -107,10 +133,14 @@ export function generateInvoicePdf(data: InvoiceData): Promise<Buffer> {
     ].filter(Boolean);
     const textBlockH = 24 + (shopLines.length - 1) * 13 + 8;
 
-    if (fs.existsSync(logoPath)) {
+    if (data.shop.logoUrl) {
       const logoH = Math.min(logoW, textBlockH);
       const logoTopY = headerStartY + (textBlockH - logoH) / 2;
-      doc.image(logoPath, L, logoTopY, { width: logoW, height: logoH });
+      try {
+        doc.image(data.shop.logoUrl, L, logoTopY, { width: logoW, height: logoH });
+      } catch {
+        // Malformed/corrupt stored logo — skip the image, don't fail the whole PDF.
+      }
     }
 
     // Shop details on the right
@@ -319,11 +349,11 @@ export function generateInvoicePdf(data: InvoiceData): Promise<Buffer> {
     const totLW = totVX - totLX - 4;
     const totVW = 80;
 
-    const gstJewel = parseFloat(data.gstJewelTotal);
-    const gstMaking = parseFloat(data.gstMakingTotal);
-    const subtotal = parseFloat(data.subtotalAmount);
-    const making = parseFloat(data.makingChargesTotal);
-    const grandTotal = parseFloat(data.totalAmount);
+    const gstJewel = data.gstJewelTotal;
+    const gstMaking = data.gstMakingTotal;
+    const subtotal = data.subtotalAmount;
+    const making = data.makingChargesTotal;
+    const grandTotal = data.totalAmount;
 
     // TOTAL = sum of (amount + making) per item; amount already includes gemstone
     const rowSubtotalsSum = data.items.reduce((acc, item) => {
@@ -387,8 +417,8 @@ export function generateInvoicePdf(data: InvoiceData): Promise<Buffer> {
     const botMidX = L + W * 0.45;
     const botH = 140;
 
-    // Left: QR Code
-    const qrPath = path.join(__dirname, "../qr-code.jpg");
+    // Left: QR Code — generated per-invoice from this shop's own UPI ID
+    // (data.shop.upiId), not a shared static image. See buildUpiUri above.
     const qrSize = 90;
     const qrX = L + (botMidX - L) / 2 - qrSize / 2;
 
@@ -396,8 +426,8 @@ export function generateInvoicePdf(data: InvoiceData): Promise<Buffer> {
        .text("Scan & Pay via UPI", L + 4, y + 6, { width: botMidX - L - 8, align: "center" });
     y += 20;
 
-    if (fs.existsSync(qrPath)) {
-      doc.image(qrPath, qrX, y, { width: qrSize, height: qrSize });
+    if (qrDataUri) {
+      doc.image(qrDataUri, qrX, y, { width: qrSize, height: qrSize });
     }
 
     doc.font("Helvetica").fontSize(7.5).fillColor("#444444")
@@ -437,11 +467,15 @@ export function generateInvoicePdf(data: InvoiceData): Promise<Buffer> {
     // ═══════════════════════════════════════════════════════
     const termsStartY = y;
     y += 6;
+    // Jurisdiction is the shop's own state, not a fixed city — this used to
+    // hardcode Delhi, which was wrong for every shop outside Delhi. Falls
+    // back to generic wording for accounts that haven't set a state yet.
+    const jurisdiction = data.shop.state ? `${data.shop.state} jurisdiction` : "local jurisdiction";
     doc.font("Helvetica-Bold").fontSize(7.5).fillColor("#000000")
        .text("Terms & Conditions:- ", L + 4, y, { continued: true, width: W - 8 });
     doc.font("Helvetica").fontSize(7.5).fillColor("#333333")
        .text(
-         "1. Goods once sold will not be taken back.  2. All disputes are subject to Delhi jurisdiction.  3. This is a Computer Generated Invoice.  4. Prices are inclusive of GST as itemized above.  5. Please check the goods at the time of purchase.",
+         `1. Goods once sold will not be taken back.  2. All disputes are subject to ${jurisdiction}.  3. This is a Computer Generated Invoice.  4. Prices are inclusive of GST as itemized above.  5. Please check the goods at the time of purchase.`,
          { width: W - 8 }
        );
     y += 20;
@@ -450,7 +484,7 @@ export function generateInvoicePdf(data: InvoiceData): Promise<Buffer> {
     y += 5;
 
     doc.font("Helvetica-Bold").fontSize(7.5).fillColor("#333333")
-       .text("SUBJECT TO DELHI NCR JURISDICTION", L, y, { width: W / 2, align: "left" });
+       .text(`SUBJECT TO ${jurisdiction.toUpperCase()}`, L, y, { width: W / 2, align: "left" });
     doc.font("Helvetica").fontSize(7.5).fillColor("#333333")
        .text("This is a Computer Generated Invoice", L + W / 2, y, { width: W / 2, align: "right" });
 

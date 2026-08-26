@@ -225,6 +225,9 @@ components:
           type: ["string", "null"]
         email:
           type: ["string", "null"]
+        logoUrl:
+          type: ["string", "null"]
+          description: Data URI of the shop's logo, shown on that shop's invoice PDFs.
         createdAt:
           type: string
           format: date-time
@@ -252,6 +255,10 @@ components:
           type: string
         email:
           type: string
+        logoUrl:
+          type: string
+          description: Data URI of the shop's logo (PNG/JPEG, capped client-side at ~300KB before base64 encoding).
+          maxLength: 500000
 
     InvoiceItem:
       type: object
