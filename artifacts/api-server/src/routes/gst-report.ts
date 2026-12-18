@@ -30,6 +30,11 @@ function buildRows(invoices: any[], itemsByInvoice: Map<number, any[]>, placeOfS
       const invoiceNo = invoice.invoiceNumber;
       const invoiceDate = invoice.invoiceDate;
 
+      // Older invoices carry a separate 5% making row (gstMaking > 0).
+      // Newer invoices fold making into the 3% value: one row on amount + making.
+      const legacySplit = gstMaking > 0;
+      const jewelTaxable = legacySplit ? amount : amount + making;
+
       // Row 1: Jewel value @ 3%
       const cgstJewel = parseFloat((gstJewel / 2).toFixed(2));
       const sgstJewel = cgstJewel;
@@ -39,13 +44,13 @@ function buildRows(invoices: any[], itemsByInvoice: Map<number, any[]>, placeOfS
         customerName,
         invoiceNo,
         invoiceDate,
-        taxableValue: parseFloat(amount.toFixed(2)),
+        taxableValue: parseFloat(jewelTaxable.toFixed(2)),
         gstPercent: 0.03,
         igst: 0,
         cgst: cgstJewel,
         sgst: sgstJewel,
         cess: 0,
-        totalInvoiceValue: parseFloat((amount + cgstJewel + sgstJewel).toFixed(2)),
+        totalInvoiceValue: parseFloat((jewelTaxable + cgstJewel + sgstJewel).toFixed(2)),
         placeOfSupply,
         rcm: "No",
         invoiceType: "Regular",
@@ -54,8 +59,8 @@ function buildRows(invoices: any[], itemsByInvoice: Map<number, any[]>, placeOfS
         uqc: netWt ? "Gms." : "",
       });
 
-      // Row 2: Making charges @ 5% (only if making > 0)
-      if (making > 0) {
+      // Row 2 (older invoices only): Making charges @ 5%
+      if (legacySplit && making > 0) {
         const cgstMaking = parseFloat((gstMaking / 2).toFixed(2));
         const sgstMaking = cgstMaking;
         rows.push({

@@ -43,12 +43,24 @@ router.post("/invoices", requireAuth(), async (req: AuthRequest, res): Promise<v
     ...recomputeItem(item),
   }));
 
-  const existingCount = await db
-    .select()
+  // GST Rule 46: recipient address is mandatory on invoices of Rs 50,000 or more
+  const taxableTotal = recomputedItems.reduce((s, i) => s + i.amount + i.makingChargeAmount, 0);
+  if (taxableTotal >= 50000 && !customerAddress?.trim()) {
+    res.status(400).json({ error: "Customer address is required for invoices of Rs 50,000 or more" });
+    return;
+  }
+
+  // Next number = highest existing number + 1 (not the row count), so a deleted
+  // invoice's number is never handed out again.
+  const existing = await db
+    .select({ invoiceNumber: invoicesTable.invoiceNumber })
     .from(invoicesTable)
     .where(eq(invoicesTable.userId, userId));
-  const nextNum = (existingCount.length + 1).toString().padStart(3, "0");
-  const invoiceNumber = `INV-${nextNum}`;
+  let maxNum = 0;
+  for (const row of existing) {
+    const m = row.invoiceNumber.match(/(\d+)\s*$/);
+    if (m) maxNum = Math.max(maxNum, parseInt(m[1], 10));
+  }
 
   let subtotalAmount = 0;   // metal costs only
   let gemstoneTotal = 0;    // all gemstone costs
@@ -66,22 +78,37 @@ router.post("/invoices", requireAuth(), async (req: AuthRequest, res): Promise<v
   // Grand total = (amount + making) + GST
   const totalAmount = subtotalAmount + makingChargesTotal + gstJewelTotal + gstMakingTotal;
 
-  const [invoice] = await db
-    .insert(invoicesTable)
-    .values({
-      userId,
-      invoiceNumber,
-      customerName,
-      customerAddress: customerAddress ?? null,
-      customerGstin: customerGstin ?? null,
-      invoiceDate,
-      subtotalAmount,
-      makingChargesTotal,
-      gstJewelTotal,
-      gstMakingTotal,
-      totalAmount,
-    })
-    .returning();
+  // The unique index on (user_id, invoice_number) guards against two requests
+  // picking the same number at once: on a clash, take the next number and retry.
+  let invoice: typeof invoicesTable.$inferSelect | undefined;
+  for (let attempt = 0; attempt < 5 && !invoice; attempt++) {
+    const invoiceNumber = `INV-${(maxNum + 1 + attempt).toString().padStart(3, "0")}`;
+    try {
+      [invoice] = await db
+        .insert(invoicesTable)
+        .values({
+          userId,
+          invoiceNumber,
+          customerName,
+          customerAddress: customerAddress ?? null,
+          customerGstin: customerGstin ?? null,
+          invoiceDate,
+          subtotalAmount,
+          makingChargesTotal,
+          gstJewelTotal,
+          gstMakingTotal,
+          totalAmount,
+        })
+        .returning();
+    } catch (err: any) {
+      const code = err?.code ?? err?.cause?.code;
+      if (code !== "23505") throw err;
+    }
+  }
+  if (!invoice) {
+    res.status(409).json({ error: "Could not allocate an invoice number, please try again" });
+    return;
+  }
 
   const insertedItems = await db
     .insert(invoiceItemsTable)

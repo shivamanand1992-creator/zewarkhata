@@ -76,6 +76,11 @@ export async function runMigrations(): Promise<void> {
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
     `);
+    // One invoice number per shop: duplicates are a GST problem.
+    await client.query(`
+      CREATE UNIQUE INDEX IF NOT EXISTS invoices_user_number_uniq
+      ON invoices (user_id, invoice_number);
+    `);
     logger.info("invoices table ready");
 
     await client.query(`

@@ -287,7 +287,7 @@ export default function InvoiceShow() {
                       <td className="py-3 px-2 text-right">
                         <p>{formatIndianCurrency(Number(item.gstJewel) + Number(item.gstMaking))}</p>
                         <p className="text-xs text-muted-foreground leading-tight">
-                          J:3% + M:5%
+                          {Number(item.gstMaking) > 0 ? "J:3% + M:5%" : "3%"}
                         </p>
                       </td>
                       <td className="py-3 px-2 text-right font-semibold">
@@ -324,13 +324,15 @@ export default function InvoiceShow() {
                   <span>{formatIndianCurrency(Number(invoice.makingChargesTotal))}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-muted-foreground">GST on Jewel (3%)</span>
+                  <span className="text-muted-foreground">GST (3%)</span>
                   <span>{formatIndianCurrency(Number(invoice.gstJewelTotal))}</span>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">GST on Making (5%)</span>
-                  <span>{formatIndianCurrency(Number(invoice.gstMakingTotal))}</span>
-                </div>
+                {Number(invoice.gstMakingTotal) > 0 && (
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">GST on Making (5%)</span>
+                    <span>{formatIndianCurrency(Number(invoice.gstMakingTotal))}</span>
+                  </div>
+                )}
                 <Separator />
                 <div className="flex justify-between font-bold text-base pt-1">
                   <span>Grand Total</span>
@@ -346,8 +348,7 @@ export default function InvoiceShow() {
               <p className="font-semibold text-foreground">Declaration</p>
               <p>
                 We declare that this invoice shows the actual price of the goods described and that
-                all particulars are true and correct. Goods once sold will not be taken back or
-                exchanged.
+                all particulars are true and correct.
               </p>
               {profile?.shopName && (
                 <p className="pt-2 font-medium text-foreground">

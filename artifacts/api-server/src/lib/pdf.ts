@@ -61,6 +61,26 @@ function amountInWords(amount: number): string {
   return result;
 }
 
+const STATE_CODES: Record<string, string> = {
+  "jammu and kashmir": "01", "himachal pradesh": "02", "punjab": "03", "chandigarh": "04",
+  "uttarakhand": "05", "haryana": "06", "delhi": "07", "rajasthan": "08", "uttar pradesh": "09",
+  "bihar": "10", "sikkim": "11", "arunachal pradesh": "12", "nagaland": "13", "manipur": "14",
+  "mizoram": "15", "tripura": "16", "meghalaya": "17", "assam": "18", "west bengal": "19",
+  "jharkhand": "20", "odisha": "21", "chhattisgarh": "22", "madhya pradesh": "23", "gujarat": "24",
+  "maharashtra": "27", "karnataka": "29", "goa": "30", "kerala": "32", "tamil nadu": "33",
+  "telangana": "36", "andhra pradesh": "37",
+};
+
+function stateWithCode(state: string): string {
+  const code = STATE_CODES[state.trim().toLowerCase()];
+  return code ? `${state} (${code})` : state;
+}
+
+function fmtDate(d: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d);
+  return m ? `${m[3]}-${m[2]}-${m[1]}` : d;
+}
+
 function hline(doc: PDFKit.PDFDocument, x1: number, y: number, x2: number, color = "#000000", w = 0.5) {
   doc.moveTo(x1, y).lineTo(x2, y).strokeColor(color).lineWidth(w).stroke();
 }
@@ -176,6 +196,8 @@ export async function generateInvoicePdf(data: InvoiceData): Promise<Buffer> {
 
     doc.font("Helvetica-Bold").fontSize(11).fillColor("#000000")
        .text("Tax Invoice", L, y, { width: W, align: "center" });
+    doc.font("Helvetica").fontSize(8).fillColor("#333333")
+       .text("Original for Recipient", L, y + 2, { width: W - 6, align: "right", lineBreak: false });
     y += 16;
 
     hline(doc, L, y, R, "#000000", 1.5);
@@ -221,8 +243,17 @@ export async function generateInvoicePdf(data: InvoiceData): Promise<Buffer> {
     }
 
     doc.font("Helvetica").fontSize(8.5).fillColor("#333333")
-       .text("Place of Supply  :  " + data.shop.state, lx, ly, { width: lw });
+       .text("Place of Supply  :  " + stateWithCode(data.shop.state), lx, ly, { width: lw });
     ly += 12;
+
+    // GST Rule 46: for invoices of Rs 50,000+ the delivery address must be stated too
+    const invoiceTaxable = data.items.reduce(
+      (s, it) => s + parseFloat(String(it.amount)) + parseFloat(String(it.makingChargeAmount)), 0);
+    if (invoiceTaxable >= 50000 && data.customerAddress) {
+      doc.font("Helvetica").fontSize(8.5).fillColor("#333333")
+         .text("Delivery Address  :  Same as billing address", lx, ly, { width: lw });
+      ly += 12;
+    }
 
 
 
@@ -233,7 +264,8 @@ export async function generateInvoicePdf(data: InvoiceData): Promise<Buffer> {
 
     const rightDetails: [string, string][] = [
       ["Invoice No", data.invoiceNumber],
-      ["Invoice Date", data.invoiceDate],
+      ["Invoice Date", fmtDate(data.invoiceDate)],
+      ["Reverse Charge", "No"],
       ["Terms of Payment", "On Delivery"],
       ["Currency", "INR"],
     ];
@@ -362,12 +394,18 @@ export async function generateInvoicePdf(data: InvoiceData): Promise<Buffer> {
       return acc + amount + making;
     }, 0);
 
+    // Older invoices have a separate 5% making tax; newer ones have a single 3% on amount + making
+    const hasMakingTax = gstMaking > 0;
     const totRows: [string, string, boolean][] = [
       ["TOTAL", fmt(rowSubtotalsSum), false],
-      [`CGST @ 1.5% (Jewellery)`, fmt(gstJewel / 2), false],
-      [`SGST @ 1.5% (Jewellery)`, fmt(gstJewel / 2), false],
-      [`CGST @ 2.5% (Making)`, fmt(gstMaking / 2), false],
-      [`SGST @ 2.5% (Making)`, fmt(gstMaking / 2), false],
+      [hasMakingTax ? `CGST @ 1.5% (Jewellery)` : `CGST @ 1.5%`, fmt(gstJewel / 2), false],
+      [hasMakingTax ? `SGST @ 1.5% (Jewellery)` : `SGST @ 1.5%`, fmt(gstJewel / 2), false],
+      ...(hasMakingTax
+        ? ([
+            [`CGST @ 2.5% (Making)`, fmt(gstMaking / 2), false],
+            [`SGST @ 2.5% (Making)`, fmt(gstMaking / 2), false],
+          ] as [string, string, boolean][])
+        : []),
     ];
 
     let ty = y + 5;
@@ -475,7 +513,7 @@ export async function generateInvoicePdf(data: InvoiceData): Promise<Buffer> {
        .text("Terms & Conditions:- ", L + 4, y, { continued: true, width: W - 8 });
     doc.font("Helvetica").fontSize(7.5).fillColor("#333333")
        .text(
-         `1. Goods once sold will not be taken back.  2. All disputes are subject to ${jurisdiction}.  3. This is a Computer Generated Invoice.  4. Prices are inclusive of GST as itemized above.  5. Please check the goods at the time of purchase.`,
+         "1. Please check the goods at the time of purchase.",
          { width: W - 8 }
        );
     y += 20;
@@ -484,9 +522,7 @@ export async function generateInvoicePdf(data: InvoiceData): Promise<Buffer> {
     y += 5;
 
     doc.font("Helvetica-Bold").fontSize(7.5).fillColor("#333333")
-       .text(`SUBJECT TO ${jurisdiction.toUpperCase()}`, L, y, { width: W / 2, align: "left" });
-    doc.font("Helvetica").fontSize(7.5).fillColor("#333333")
-       .text("This is a Computer Generated Invoice", L + W / 2, y, { width: W / 2, align: "right" });
+       .text(`SUBJECT TO ${jurisdiction.toUpperCase()}`, L + 4, y, { width: W - 8, align: "left" });
 
     box(doc, L, termsStartY, W, y + 12 - termsStartY, "#000000", 0.5);
 

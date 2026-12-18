@@ -6,9 +6,10 @@
 // must not be able to produce a filed tax report with the wrong tax on it.
 //
 // Fixed rates per Indian jewellery GST rules (see replit.md):
-//   3% on jewel value (metal + gemstone), 5% on making charges.
+//   Sale of jewellery: making charges are part of the value of the goods, so a
+//   single 3% applies on (metal + gemstone + making). There is no separate 5%
+//   making rate on a sale (5% is for job work, which this app does not bill).
 const GST_JEWEL_RATE = 0.03;
-const GST_MAKING_RATE = 0.05;
 
 function round2(n: number): number {
   return Math.round((n + Number.EPSILON) * 100) / 100;
@@ -50,8 +51,8 @@ export function recomputeItem(item: RawItemInput): RecomputedItem {
       : round2(item.amount);
 
   const makingChargeAmount = round2((amount * makingChargePercent) / 100);
-  const gstJewel = round2(amount * GST_JEWEL_RATE);
-  const gstMaking = round2(makingChargeAmount * GST_MAKING_RATE);
+  const gstJewel = round2((amount + makingChargeAmount) * GST_JEWEL_RATE);
+  const gstMaking = 0;
   const itemTotal = round2(amount + makingChargeAmount);
 
   return { amount, makingChargeAmount, gstJewel, gstMaking, itemTotal };

@@ -17,10 +17,6 @@ import { useEffect, useRef, useState } from "react";
 const GSTIN_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
 const DRAFT_KEY = "zk_invoice_draft";
 
-function getSavedMakingPct(): number {
-  try { return Number(localStorage.getItem("zk_making_pct") || 0); } catch { return 0; }
-}
-
 const itemSchema = z.object({
   itemType: z.string().optional(),
   description: z.string().min(1, "Description required"),
@@ -48,6 +44,19 @@ const invoiceSchema = z.object({
     }),
   invoiceDate: z.string().min(1, "Date required"),
   items: z.array(itemSchema).min(1, "At least one item required"),
+}).superRefine((data, ctx) => {
+  // GST Rule 46: invoices of Rs 50,000 or more need the recipient's address
+  const taxable = data.items.reduce(
+    (s, i) => s + (Number(i.amount) || 0) + (Number(i.makingChargeAmount) || 0),
+    0,
+  );
+  if (taxable >= 50000 && !data.customerAddress?.trim()) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["customerAddress"],
+      message: "Address is required for invoices of ₹50,000 or more",
+    });
+  }
 });
 
 type InvoiceForm = z.infer<typeof invoiceSchema>;
@@ -61,7 +70,7 @@ const defaultItem = (): ItemForm => ({
   sellingPricePerGram: undefined,
   gemstonePrice: undefined,
   amount: 0,
-  makingChargePercent: getSavedMakingPct(),
+  makingChargePercent: 0,
   makingChargeAmount: 0,
   gstJewel: 0,
   gstMaking: 0,
@@ -170,19 +179,16 @@ export default function InvoiceNew() {
       }
 
       const makingChargeAmount = parseFloat((amount * makingChargePercent / 100).toFixed(2));
-      const gstJewel = parseFloat((amount * 0.03).toFixed(2));
-      const gstMaking = parseFloat((makingChargeAmount * 0.05).toFixed(2));
+      // Sale of jewellery: making is part of the value of goods, so 3% GST
+      // applies on (amount + making). No separate 5% on making.
+      const gstJewel = parseFloat(((amount + makingChargeAmount) * 0.03).toFixed(2));
+      const gstMaking = 0;
       const itemTotal = parseFloat((amount + makingChargeAmount).toFixed(2));
 
       setValue(`items.${idx}.makingChargeAmount`, makingChargeAmount, { shouldDirty: true });
       setValue(`items.${idx}.gstJewel`, gstJewel, { shouldDirty: true });
       setValue(`items.${idx}.gstMaking`, gstMaking, { shouldDirty: true });
       setValue(`items.${idx}.itemTotal`, itemTotal, { shouldDirty: true });
-
-      // Persist making % as default for next invoice
-      if (makingChargePercent > 0) {
-        localStorage.setItem("zk_making_pct", String(makingChargePercent));
-      }
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
@@ -336,6 +342,11 @@ export default function InvoiceNew() {
             <div className="space-y-1.5">
               <Label>Customer Address</Label>
               <Input placeholder="123 Main St, City" {...register("customerAddress")} />
+              {errors.customerAddress ? (
+                <p className="text-xs text-destructive">{errors.customerAddress.message}</p>
+              ) : (
+                <p className="text-xs text-muted-foreground">Required if the invoice is ₹50,000 or more</p>
+              )}
             </div>
             <div className="space-y-1.5">
               <Label>Customer GSTIN</Label>
@@ -401,12 +412,8 @@ export default function InvoiceNew() {
                 <span className="font-mono">{formatIndianCurrency(totals.making)}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-muted-foreground">GST on Jewel (3%)</span>
-                <span className="font-mono">{formatIndianCurrency(totals.gstJewel)}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">GST on Making (5%)</span>
-                <span className="font-mono">{formatIndianCurrency(totals.gstMaking)}</span>
+                <span className="text-muted-foreground">GST (3%)</span>
+                <span className="font-mono">{formatIndianCurrency(totals.gstJewel + totals.gstMaking)}</span>
               </div>
               <Separator />
               <div className="flex justify-between font-bold text-base">
@@ -569,15 +576,9 @@ function ItemRow({
           </span>
         </span>
         <span>
-          GST Jewel (3%):{" "}
+          GST (3% on amount + making):{" "}
           <span className="font-medium text-foreground">
             {formatIndianCurrency(Number(item.gstJewel) || 0)}
-          </span>
-        </span>
-        <span>
-          GST Making (5%):{" "}
-          <span className="font-medium text-foreground">
-            {formatIndianCurrency(Number(item.gstMaking) || 0)}
           </span>
         </span>
         <span className="font-semibold text-foreground">
